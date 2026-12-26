@@ -58,11 +58,9 @@ The reports record both deliberate failures and the final outcomes. ModemManager
 ## Automated assessment
 
 ```mermaid
-flowchart LR
-    A["Record the starting state"] --> B["Apply or change the baseline"]
-    B --> C["Run guest and host checks"]
-    C --> D["Record expected and actual behavior"]
-    D --> E["Correct the finding and retest"]
+flowchart TB
+    A["Record the starting state and apply the baseline"] --> B["Run guest and host checks"]
+    B --> C["Record the finding, correct it, and retest"]
 ```
 
 `lab/apply.sh` applies the baseline. `lab/assess.py` checks the guest's effective settings and audit records. `lab/client.py` tests what the host can actually reach and which SSH combinations open a session. The checks output JSON with the expected value, observed value, status, and timestamp. This keeps a policy failure (`FAIL`) distinct from a tool failure (`ERROR`) or missing evidence (`NOT_TESTED`).

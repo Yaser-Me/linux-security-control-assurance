@@ -21,9 +21,8 @@ These checks show how the lab finds policy violations, applies a correction, and
 ## Lab boundary and evidence
 
 ```mermaid
-flowchart LR
-    Client["Windows host client"] -->|Loopback port forwards| NAT["VirtualBox NAT"]
-    NAT --> FW
+flowchart TB
+    Client["Windows host client"] -->|VirtualBox NAT · loopback forwards| FW
     subgraph Guest["Ubuntu 24.04.5 LTS guest"]
         FW["UFW inbound policy"] --> SSH["OpenSSH + PAM"]
         FW --> Web["Apache"]
