@@ -1,0 +1,345 @@
+{
+  "description": "Sanitized observations from an isolated full Ubuntu system. The drift phase is deliberate except for the initially active ModemManager.",
+  "environment": {
+    "guest": "Ubuntu 24.04.5 LTS",
+    "kernel": "6.8.0-155-generic",
+    "hypervisor": "VirtualBox 7.2.14 on Windows 11 Pro",
+    "network": "NAT with host forwards restricted to 127.0.0.1",
+    "canonical_build": "20261213",
+    "ova_sha256": "8245a6c648307366cec85a0df8bbdf68bb47c086e2996bd4aa3ce6ca8b8e49a3",
+    "packages": {
+      "apache2": "2.4.58-1ubuntu8.21",
+      "auditd": "1:3.1.2-2.1ubuntu0.1",
+      "libpam-google-authenticator": "20191231-2build1",
+      "openssh-server": "1:9.6p1-3ubuntu13.20",
+      "ufw": "0.36.2-6",
+      "unattended-upgrades": "2.9.1+nmu4ubuntu1"
+    }
+  },
+  "package_default_baseline": {
+    "guest_firewall_active": false,
+    "apache_directory_status": 200,
+    "directory_listing_marker_observed": true,
+    "test_listener_host_fixture_observed": true
+  },
+  "drift": [
+    {
+      "schema": 1,
+      "phase": "drift",
+      "utc": "2026-12-26T14:47:00+00:00",
+      "python": "3.12.3",
+      "results": [
+        {
+          "id": "AC-2-access",
+          "expected": "Team member reads; nonmember denied; root:nist-team 0640 file",
+          "observed": {
+            "fixture_exists": true,
+            "owner_uid": 0,
+            "team_group": "nist-team",
+            "mode": "0644",
+            "member_reads": true,
+            "nonmember_reads": true
+          },
+          "status": "FAIL"
+        },
+        {
+          "id": "CM-6-permissions",
+          "expected": "Apache reads root-owned content; runtime cannot write file or parent",
+          "observed": {
+            "owner_uid": 0,
+            "mode": "0640",
+            "parent_owner_uid": 0,
+            "parent_mode": "0750",
+            "service_reads": true,
+            "service_writes_file": false,
+            "service_writes_parent": false,
+            "unwanted_services": {
+              "bluetooth.service": "inactive",
+              "cups.service": "inactive",
+              "ModemManager.service": "active"
+            }
+          },
+          "status": "FAIL"
+        }
+      ]
+    },
+    {
+      "schema": 1,
+      "phase": "drift",
+      "utc": "2026-12-26T14:47:00+00:00",
+      "python": "3.12.10",
+      "results": [
+        {
+          "id": "CM-6-web",
+          "expected": "Existing indexless directory returns 403, same directory child and service root return 200",
+          "observed": {
+            "index_status": 200,
+            "index_marker": true,
+            "child_status": 200,
+            "fixture_marker": true,
+            "home_status": 200
+          },
+          "status": "FAIL"
+        },
+        {
+          "id": "CM-6-header",
+          "expected": "Server header is Apache without version detail",
+          "observed": {
+            "server_header": "Apache"
+          },
+          "status": "PASS"
+        }
+      ]
+    }
+  ],
+  "patch_run": {
+    "command": "unattended-upgrade --verbose",
+    "exit": 0,
+    "allowed_origin": "o=Ubuntu,a=noble-security",
+    "selected_packages": 48,
+    "configured_packages": 48,
+    "installed_version_examples": {
+      "dpkg": "1.22.6ubuntu6.7",
+      "rsync": "3.2.8-0ubuntu0.24.04.2",
+      "liberror-perl": "0.17029-2ubuntu0.1"
+    },
+    "completion_message": "All upgrades installed",
+    "reboot_required_after_install": true,
+    "reboot_completed_and_flag_cleared": true,
+    "automatic_timer_execution_observed": false
+  },
+  "final_after_reboot": {
+    "guest_fixture_served_http_locally_during_boundary_test": true,
+    "guest_assessment": {
+      "schema": 1,
+      "phase": "final",
+      "utc": "2026-12-26T14:50:35+00:00",
+      "python": "3.12.3",
+      "results": [
+        {
+          "id": "AC-2-access",
+          "expected": "Team member reads; nonmember denied; root:nist-team 0640 file",
+          "observed": {
+            "fixture_exists": true,
+            "owner_uid": 0,
+            "team_group": "nist-team",
+            "mode": "0640",
+            "member_reads": true,
+            "nonmember_reads": false
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "AC-2-policy",
+          "expected": "Locked operator, no sudo, expiry attributes and local PAM defaults",
+          "observed": {
+            "password_locked": true,
+            "min_days": "1",
+            "max_days": "90",
+            "warn_days": "14",
+            "no_sudo": true,
+            "pam_pwquality": true,
+            "pam_yescrypt": true,
+            "min_length": "15",
+            "min_classes": "3",
+            "enforce_for_root": true
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "IA-2-policy",
+          "expected": "Effective SSH auth methods and PAM factor match each authorized account",
+          "observed": {
+            "lab-admin": {
+              "authenticationmethods": "publickey",
+              "passwordauthentication": "no",
+              "kbdinteractiveauthentication": "no",
+              "pubkeyauthentication": "yes",
+              "permitrootlogin": "no",
+              "usepam": "yes",
+              "disableforwarding": "yes"
+            },
+            "lab-operator": {
+              "authenticationmethods": "publickey,keyboard-interactive:pam",
+              "passwordauthentication": "no",
+              "kbdinteractiveauthentication": "yes",
+              "pubkeyauthentication": "yes",
+              "permitrootlogin": "no",
+              "usepam": "yes",
+              "disableforwarding": "yes"
+            },
+            "totp_only_pam_auth": true
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "AU-12-policy",
+          "expected": "Active kernel audit and scoped watch without reported lost records",
+          "observed": {
+            "service_active": true,
+            "kernel_enabled": true,
+            "resource_rule_loaded": true,
+            "lost_since_boot": "0"
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "AU-12-event",
+          "expected": "Recent successful kernel event for the controlled team fixture",
+          "observed": {
+            "recent_successful_record_for_fixture": true
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "AU-12-auth",
+          "expected": "Recent accepted and rejected operator PAM authentications in the SSH journal",
+          "observed": {
+            "accepted": 2,
+            "rejected": 3,
+            "window_minutes": 10
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "SC-7-policy",
+          "expected": "UFW default deny with only SSH and HTTP allowed inbound",
+          "observed": {
+            "active": true,
+            "deny_incoming": true,
+            "allow_outgoing": true,
+            "allow_ipv4": [
+              "22/tcp",
+              "80/tcp"
+            ],
+            "allow_ipv6": [
+              "22/tcp",
+              "80/tcp"
+            ]
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "SI-2-policy",
+          "expected": "Daily update timers and Ubuntu security-only unattended origin",
+          "observed": {
+            "allowed_origins": [
+              "${distro_id}:${distro_codename}-security"
+            ],
+            "extra_origin_patterns": false,
+            "daily_lists": true,
+            "daily_security_upgrades": true,
+            "automatic_reboot_disabled": true,
+            "timers": {
+              "apt-daily.timer": {
+                "active": true,
+                "enabled": true
+              },
+              "apt-daily-upgrade.timer": {
+                "active": true,
+                "enabled": true
+              }
+            }
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "CM-6-permissions",
+          "expected": "Apache reads root-owned content, cannot write content or config, and unused daemons are inactive",
+          "observed": {
+            "owner_uid": 0,
+            "mode": "0640",
+            "parent_owner_uid": 0,
+            "parent_mode": "0750",
+            "service_reads": true,
+            "service_writes_file": false,
+            "service_writes_parent": false,
+            "root_owned_runtime_readonly_config": true,
+            "unwanted_services": {
+              "bluetooth.service": "inactive",
+              "cups.service": "inactive",
+              "ModemManager.service": "inactive"
+            }
+          },
+          "status": "PASS"
+        }
+      ]
+    },
+    "host_behavior": {
+      "schema": 1,
+      "phase": "final",
+      "utc": "2026-12-26T14:49:55+00:00",
+      "python": "3.12.10",
+      "results": [
+        {
+          "id": "CM-6-web",
+          "expected": "Existing indexless directory returns 403, same directory child and service root return 200",
+          "observed": {
+            "index_status": 403,
+            "index_marker": false,
+            "child_status": 200,
+            "fixture_marker": true,
+            "home_status": 200
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "CM-6-header",
+          "expected": "Server header is Apache without version detail",
+          "observed": {
+            "server_header": "Apache"
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "SC-7-blocked",
+          "expected": "Lab listener behind unauthorized guest TCP/8081 cannot return an HTTP response through NAT",
+          "observed": {
+            "failure": "TimeoutError"
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "IA-2-password-only",
+          "expected": "The server does not offer password authentication",
+          "observed": {
+            "accepted": false,
+            "method_unavailable": true
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "IA-2-key-only",
+          "expected": "The accepted key starts partial authentication without opening a session",
+          "observed": {
+            "authenticated": false,
+            "remaining_methods": [
+              "keyboard-interactive"
+            ]
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "IA-2-bad-otp",
+          "expected": "A valid key with an invalid verification code is rejected",
+          "observed": {
+            "challenge_observed": true,
+            "authenticated": false
+          },
+          "status": "PASS"
+        },
+        {
+          "id": "IA-2-valid-otp",
+          "expected": "A valid key and correct code return the operator identity over SSH",
+          "observed": {
+            "challenge_observed": true,
+            "authenticated": true,
+            "operator_identity_confirmed": true,
+            "command_exit": 0
+          },
+          "status": "PASS"
+        }
+      ]
+    }
+  }
+}
