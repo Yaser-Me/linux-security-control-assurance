@@ -1,71 +1,82 @@
-# Assessment
+# Linux Security Hardening & Control Assurance
 
-The six IDs come from the original 2024 assignment and the NIST control catalog. Control intent is mapped using SP 800-53 Rev. 5 and assessment methods using SP 800-53A Rev. 5. NIST publishes supplemental Release 5.2.0 for both. The assignment's Linux task wording has no independently verified external source. [NIST SP 800-53](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final) · [NIST SP 800-53A](https://csrc.nist.gov/pubs/sp/800/53/a/r5/final)
+**Portfolio project report · Yaser Al-Mulaiky**
 
-## Scope and baseline
+## Results at a glance
 
-One Ubuntu service guest, one Windows host client, two named lab accounts and a synthetic team resource. The lab owner approves and applies changes, reruns the checks after each relevant change or update, and uses the pre-change VM snapshot for rollback. The baseline authorizes SSH and HTTP inbound in UFW. Host NAT forwards bind to loopback. The operator uses MFA, while the dedicated recovery account uses its separate key and administrative sudo inside this isolated lab.
+| Verified outcome | What was measured |
+| :--- | :--- |
+| **16 of 16 checks passed after reboot** | 9 guest checks and 7 host checks on Ubuntu 24.04.5 LTS. |
+| **48 of 48 selected packages upgraded** | One on-demand unattended-upgrade run using Ubuntu's `noble-security` origin. |
+| **Two policy violations corrected and retested** | A readable team file and an Apache directory listing. The approved access still worked in both cases. |
 
-## Task 1. Manage accounts and file access (AC-2)
+[Project source](../README.md) · [Reproduction guide](reproduce.md) · [Measured evidence](../evidence/session.json)
 
-Use a team group to control access to `/srv/nist-team/brief.txt`. Mode `2750` on the parent gives the team access to the directory and keeps new entries in the directory's group. Mode `0640` on the file lets the owner write and the team read.
+## Objective and scope
 
-Run `sudo python3 lab/assess.py --phase final --check AC-2-access`. The check tries to read the same file as a team member and a nonmember. The recorded values show what changed when the baseline was reapplied.
+Apply six selected NIST SP 800-53 control topics to a Linux server and show how to tell whether the settings work. The lab uses one Ubuntu guest in VirtualBox and a Windows host client. NAT forwards bind to host loopback. UFW allows inbound SSH and HTTP, and the temporary listener used for the firewall test was removed after verification. The operator uses SSH MFA and has no sudo access. A separate administrative recovery account and a VM snapshot provide recovery options.
 
-| Check | Deliberate change | After correction |
-| --- | --- | --- |
-| File mode | `0644` | `0640` |
-| Member could read | Yes | Yes |
-| Nonmember could read | Yes | No |
+## From coursework to verified lab
 
-The operator password was locked and the account had no sudo access. The lab also checked password aging, PAM quality and yescrypt settings. Interactive password enrollment and expiry enforcement were outside the test.
+Yaser Al-Mulaiky and Sultan Al-Badr jointly authored the 2024 coursework. Their report organized the work around accounts, SSH, audit logging, the firewall, updates, and web hardening. It showed the commands and explained what each screenshot was meant to verify. This project keeps that task-by-task approach.
 
-## Task 2. Require two SSH factors (IA-2)
+The AI-assisted continuation rebuilt the lab and turned those tasks into repeatable configuration and automated checks. It kept the group-based resource, SSH keys with PAM, auditd, UFW, package updates, and Apache. It also tightened three important pieces of evidence.
 
-Set `AuthenticationMethods publickey,keyboard-interactive:pam` for the operator. Run `sshd -T -C` with the operator connection details to see the effective policy. The client checks whether each combination can open a session.
+| Original approach | What the follow-up verified |
+| :--- | :--- |
+| Set file and directory permissions | Test reads as both a team member and a nonmember. Keep Apache content and configuration root-owned and deny runtime writes. |
+| Use an HTTP 404 to check directory listing | Request an existing directory and a known file inside it. Verify HTTP 403 for the directory and HTTP 200 for the file. |
+| Record a manual update and Lynis observations | Check the effective security update origin and timers. Use the updater's actual package results and a post-reboot retest as evidence. |
 
-| Attempt | Result |
-| --- | --- |
-| Password only | SSH did not offer password authentication |
-| Valid key only | The server accepted the key and asked for the second factor |
-| Valid key and incorrect code | Session rejected |
-| Valid key and correct code | Session opened and `id -un` returned the operator identity |
+## Control mapping
 
-The test harness used a short-lived code generated inside the guest. Independent-device enrollment was outside the test.
+Each row covers a specific lab requirement. The control IDs come from NIST SP 800-53 Rev. 5. SP 800-53A Rev. 5 guides the choice to examine the effective settings and test the behavior. Both NIST publications identify Release 5.2.0 as a supplemental release. [Control catalog](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final) · [Assessment procedures](https://csrc.nist.gov/pubs/sp/800/53/a/r5/final)
 
-## Task 3. Check audit and login records (AU-12)
+| Control and task | What was set or checked | What the lab observed |
+| :--- | :--- | :--- |
+| **AC-2 · Manage account and file access** | Set parent mode `2750` and file mode `0640` under `root:nist-team`. Examine the operator's password lock, sudo decision, and PAM settings. | The team member could read. The nonmember was denied. The operator had no sudo access. |
+| **IA-2 · Require two SSH factors** | Use `sshd -T -C` to check the effective per-account policy. Try password-only, key-only, key plus a bad code, and key plus a valid code. | Password was unavailable, a key alone prompted for the second factor, and a bad code was rejected. A valid key and code opened an operator session. |
+| **AU-12 · Generate audit records** | Load an auditd watch and use `touch` on the team file. Match the recorded file path to its successful system call using the audit event ID. | The kernel logged the controlled file event. The SSH journal also contained accepted and rejected operator authentications. |
+| **SC-7 · Restrict incoming traffic** | Use `ufw status verbose` to check inbound rules. Probe a real listener from the Windows host before and after enforcement. | The host reached TCP 8081 before UFW enforcement. Afterward its request timed out while the listener still responded inside the guest. |
+| **SI-2 · Apply security updates** | Check APT origin settings and update timers. Run `unattended-upgrade --verbose` and verify the result and restart. | The updater configured 48 of 48 selected packages and exited with code 0. The reboot-required flag cleared after restart. |
+| **CM-6 · Harden Apache and services** | Set `Options -Indexes`, limit the header, protect web files, and check unused daemons. | The directory returned 403 and its named file returned 200. The response showed product-only `Apache`. The runtime could read content but could not write it. ModemManager, CUPS, and Bluetooth were inactive. |
 
-Use `auditctl -l` to check the rule that watches write and attribute changes on the team file. Run `sudo touch /srv/nist-team/brief.txt` to generate an event. The assessor checks that the file path and a successful system call share the same audit event ID.
+The documented lab baseline illustrates selected **CM-2** objectives. Scripted configuration and verification provide a small example of **CM-6(1)**. The controlled change, validation, and retest show the testing aspect of **CM-3(2)**. [NIST control wording](https://pages.nist.gov/oscal-tools/demos/csx/baseline-reviewer/)
 
-The file event was recorded. The final SSH journal check also found two accepted and three rejected operator authentication records in its ten-minute window.
+## Findings and retest
 
-## Task 4. Restrict incoming traffic (SC-7)
+### 1. Team file readable by a nonmember
 
-Use `ufw status verbose` to check the default incoming policy and the allowlist. The guest allows inbound SSH and HTTP. The host reached the temporary listener on TCP 8081 before UFW enforcement. With UFW active, the host request timed out and the same listener still responded inside the guest.
+Deliberately changed the directory to `2755` and the file to `0644`. The assessor showed that the nonmember could read. Reapplied the baseline, restoring directory mode `2750` and file mode `0640`. The retest denied the nonmember and preserved team read access.
 
-The rules were checked for IPv4 and IPv6. The live traffic test used IPv4. The loopback forwards share a NAT source, so source bans were outside this test to keep recovery access available.
+### 2. Apache listed an existing directory
 
-## Task 5. Apply security updates (SI-2)
+Deliberately set `Options +Indexes`. The host received HTTP 200 with a listing for `/files/`. Reapplied `Options -Indexes` and repeated the same requests. The directory returned 403, while `/files/sample.txt` still returned 200.
 
-Check `apt-config dump` for the allowed origin and inspect the daily update timers. Run `sudo unattended-upgrade --verbose` inside the guest to apply security updates.
+The reports record both deliberate failures and the final outcomes. ModemManager was also found active in the starting appliance and was disabled and masked. [Before and after results](../evidence/session.json)
 
-The updater exited with code 0 and configured all 48 packages it selected from `noble-security`. After reboot, the reboot-required flag cleared and the control checks passed. Scheduled timer execution and individual CVE closure remain unverified. [Ubuntu security update documentation](https://documentation.ubuntu.com/security/security-updates/)
+## Automated assessment
 
-## Task 6. Harden Apache and stop unused services (CM-6)
+```mermaid
+flowchart LR
+    A["Record the starting state"] --> B["Apply or change the baseline"]
+    B --> C["Run guest and host checks"]
+    C --> D["Record expected and actual behavior"]
+    D --> E["Correct the finding and retest"]
+```
 
-Set `Options -Indexes` on the Apache site. Request the directory and one named file inside it. The file confirms that the directory and its content are available for the test.
+`lab/apply.sh` applies the baseline. `lab/assess.py` checks the guest's effective settings and audit records. `lab/client.py` tests what the host can actually reach and which SSH combinations open a session. The checks output JSON with the expected value, observed value, status, and timestamp. This keeps a policy failure (`FAIL`) distinct from a tool failure (`ERROR`) or missing evidence (`NOT_TESTED`).
 
-| Request | With listing enabled during the test | After correction |
-| --- | --- | --- |
-| `/files/` | HTTP 200 with a directory listing | HTTP 403 |
-| `/files/sample.txt` | HTTP 200 | HTTP 200 |
-
-The response header showed `Apache` without a version string. The runtime account could read the content and was denied write access. The final check also verified protected configuration and found ModemManager, CUPS and Bluetooth inactive. ModemManager had been active before hardening.
+One early check relied on the exit code from a sudo listing and reported a false finding. It was corrected to check sudo's authorization decision. The audit check was also corrected to read the right log input. These changes made the final evidence more reliable. [Guest assessor](../lab/assess.py) · [Host probes](../lab/client.py)
 
 ## Evidence and bounds
 
-The evidence shows the starting configuration, the deliberate changes, and the results after correction and reboot. Each check records the expected result, the observed result and its status. Nine guest checks and seven host checks passed in the final run. The policy tests before the final run exposed one false sudo finding caused by checking the command exit code alone. The revised check uses sudo's authorization decision. The audit reader was also corrected to read the audit log explicitly. [Session evidence](../evidence/session.json)
+The evidence comes from a full Ubuntu system and a separate host client. It contains the starting observations, deliberate failures, the executed patch run, and the post-reboot results. It uses synthetic data and sanitized outputs. [Session evidence](../evidence/session.json)
 
-The local baseline supports selected **CM-2** objectives. Applying and checking configuration with scripts illustrates **CM-6(1)**. Testing, correcting and retesting a change illustrates **CM-3(2)**. The project scope is one lab guest. [NIST control wording](https://pages.nist.gov/oscal-tools/demos/csx/baseline-reviewer/)
+The boundary probe exercised IPv4 traffic, while the rule inspection covered both IPv4 and IPv6. The MFA test used a short-lived code generated inside the guest. Independent-device enrollment, scheduled timer execution, and individual CVE closure remain unverified. The assessment covers selected technical controls in one isolated guest at a recorded point in time. [Ubuntu security update documentation](https://documentation.ubuntu.com/security/security-updates/)
 
-QatarEnergy's infrastructure security and ICT governance role descriptions also call for checking controls, managing changes and tracking audit findings. [Infrastructure security systems engineer](https://careers.qatarenergy.qa/sap/bc/bsp/sap/hrrcf_wd_dovru/application.do?PARAM=cmNmdHlwZT1waW5zdCZwaW5zdD03MkEzNTZERDlCMDIxRUVEODhEOTE4OUI4NzA3MDY2RA%3D%3D#page=1) · [ICT governance, risk and compliance](https://careers.qatarenergy.qa/sap/bc/bsp/sap/hrrcf_wd_dovru/application.do?PARAM=cmNmdHlwZT1waW5zdCZwaW5zdD03MkEzNTZERDlCMDIxRUREOTg4MjlDNUJFNjgwMDU5OA%3D%3D#page=1)
+## What this demonstrates
+
+- **Cybersecurity and infrastructure security.** Harden Linux services, verify access from a client, preserve recovery access, and check that services still work after patching and restart.
+- **GRC and IT audit.** Map a control to a reviewable requirement. Record expected versus actual behavior and keep failures separate from missing evidence.
+- **Remediation.** Show how a specific change restores the expected behavior, and verify that permitted use still works.

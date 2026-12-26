@@ -1,47 +1,48 @@
 # Linux Security Hardening & Control Assurance
 
-This project applies and assesses six selected NIST SP 800-53 control topics on a disposable Ubuntu server. It continues the 2024 Linux security coursework jointly authored by Yaser Al-Mulaiky and Sultan Al-Badr. The implementation and verification shown here are from an AI-assisted reproduction.
+I started this project as joint Linux security coursework in 2024. The AI-assisted continuation turns the same six NIST control topics into a reproducible Ubuntu lab with automated checks and evidence an assessor can review.
 
-[Reproduce the lab](docs/reproduce.md) · [Read the control assessment](docs/assessment.md) · [Inspect the observed evidence](evidence/session.json)
+[Project report](docs/assessment.md) · [Reproduce the lab](docs/reproduce.md) · [Inspect the results](evidence/session.json)
 
-## What the lab verified
+| Post-reboot checks | Security updates | Remediation |
+| :--- | :--- | :--- |
+| **16 of 16 passed** | **48 of 48 selected packages upgraded** | **2 deliberate policy violations fixed and retested** |
+| 9 guest configuration and audit checks, 7 host behavior checks | One on-demand run against Ubuntu's `noble-security` pocket | Team file permissions and Apache directory listing |
 
-- **Protect the team file.** A permissions change let a nonmember read it. Reapplying the baseline blocked the nonmember and kept the file readable by the team.
-- **Disable Apache directory listing.** The test directory returned HTTP 200 with a listing before the fix and HTTP 403 after it. The named file inside still returned HTTP 200.
-- **Test SSH and review the logs.** A key and a valid PAM verification code opened an operator session. Password-only, key-only and a valid key with an incorrect code were rejected. The SSH journal showed accepted and rejected events, and the kernel audit log recorded a separate change to the team file.
-- **Check the firewall and apply updates.** The host could reach the test listener before UFW enforcement. Afterward, the host request timed out and the listener still responded inside the guest. The unattended updater installed all 48 selected security updates.
+## From finding to retest
 
-All **16 scoped checks** passed after a reboot on Ubuntu 24.04.5 LTS in VirtualBox. This is a point-in-time technical assessment of a single lab system. [Run evidence and test bounds](docs/assessment.md#evidence-and-bounds)
+| Finding | Before the fix | After the fix |
+| :--- | :--- | :--- |
+| **AC-2 · Team file permissions** | A nonmember could read the file after a deliberate permissions change. | The nonmember was denied. The team member kept read access. |
+| **CM-6 · Apache directory listing** | An existing directory returned HTTP 200 with a listing. | The same directory returned HTTP 403. A named file inside still returned HTTP 200. |
 
-## Lab boundary
+These checks show how the lab finds policy violations, applies a correction, and tests whether the intended access still works. [Commands, results, and limitations](docs/assessment.md#findings-and-retest)
+
+## Lab boundary and evidence
 
 ```mermaid
 flowchart LR
-    Host["Windows host client"] -->|Loopback SSH and HTTP forwards| NAT["VirtualBox NAT"]
-    NAT --> FW["Guest UFW inbound policy"]
-    FW --> SSH["OpenSSH and PAM"]
-    FW --> Web["Apache static service"]
-    SSH --> Logs["SSH journal and kernel audit"]
-    Guest["Ubuntu guest"] -->|"Security updates"| APT["Ubuntu package archive"]
+    Client["Windows host client"] -->|Loopback port forwards| NAT["VirtualBox NAT"]
+    NAT --> FW
+    subgraph Guest["Ubuntu 24.04.5 LTS guest"]
+        FW["UFW inbound policy"] --> SSH["OpenSSH + PAM"]
+        FW --> Web["Apache"]
+        GuestChecks["Guest assessor"]
+    end
+    Client -.->|SSH and HTTP results| Evidence["Sanitized JSON evidence"]
+    GuestChecks -.->|Policy and audit results| Evidence
 ```
 
-The host forwarded SSH and HTTP only on loopback. A third loopback forward to a real temporary listener was used for the firewall test and removed afterwards. The operator account uses MFA and has no sudo privileges. A separate lab-only recovery key keeps administration available from the host.
+The guest runs the hardened services, and the Windows host tests them through loopback-only forwards. During the firewall test, a temporary guest listener served requests locally while UFW blocked host requests to that port. The listener and its port forward were removed after testing.
 
-| Control | What the lab verifies |
-| --- | --- |
-| AC-2 | Group-based file access, a locked operator password, no operator sudo and selected PAM defaults |
-| IA-2 | Effective SSH policy and separate positive and negative authentication tests |
-| AU-12 | Loaded kernel rule, a correlated file event and accepted/rejected SSH events |
-| SC-7 | UFW inbound allowlist and a live negative service probe across the boundary |
-| SI-2 | Effective update policy, enabled timers and execution of real security upgrades |
-| CM-6 | Web directory behavior, header disclosure, file and config permissions, and unnecessary daemons |
+## Review or reproduce
 
-## Run the checks
+| What to inspect | Where to start |
+| :--- | :--- |
+| Objective, six NIST control mappings, and what the project demonstrates | [Project report](docs/assessment.md#control-mapping) |
+| How checks distinguish failed policy, execution errors, and missing evidence | [Assessment method](docs/assessment.md#automated-assessment) |
+| Ubuntu setup, baseline, controlled failures, and retest steps | [Reproduction guide](docs/reproduce.md) |
+| Exact observations, expected results, and timestamps | [Session evidence](evidence/session.json) |
+| Implementation and check logic | [Hardening script](lab/apply.sh) · [Guest assessor](lab/assess.py) · [Host probes](lab/client.py) |
 
-```bash
-python3 -m unittest discover -s tests -q
-bash -n lab/prepare.sh
-bash -n lab/apply.sh
-```
-
-The workflow runs local tests and syntax checks. System behavior is verified separately on the guest and from the host. [Full procedure](docs/reproduce.md)
+The 2024 coursework was jointly authored by Yaser Al-Mulaiky and Sultan Al-Badr. It established the six-control scope and documented the original Linux configurations. The AI-assisted continuation added repeatable setup, automated assessment, and the verified results shown here. The assessment covers one isolated lab at a recorded point in time.
