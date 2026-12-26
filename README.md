@@ -4,12 +4,12 @@ This project applies and assesses six selected NIST SP 800-53 control topics on 
 
 [Reproduce the lab](docs/reproduce.md) · [Read the control assessment](docs/assessment.md) · [Inspect the observed evidence](evidence/session.json)
 
-## Results
+## What the lab verified
 
-- **Access control.** A deliberate permissions change let a nonmember read a synthetic team file. The assessor failed the check. Reapplying the baseline restored the denial and preserved member access.
-- **Web hardening.** Enabling Apache indexes returned HTTP 200 with a directory listing. After correction, the same directory returned 403 and its known child remained available with HTTP 200.
-- **SSH and audit.** Key plus a valid PAM verification code opened an operator session. Password-only, key-only and a valid key with an incorrect code were rejected. The SSH journal showed accepted and rejected events, and the kernel audit log recorded a separate change to the team file.
-- **Firewall and updates.** The host reached an unapproved test listener before UFW enforcement. After hardening, the host request timed out while the listener still served inside the guest. An unattended upgrade run selected and configured 48 packages from Ubuntu's security pocket.
+- **Protect the team file.** A permissions change let a nonmember read it. Reapplying the baseline blocked the nonmember and kept the file readable by the team.
+- **Disable Apache directory listing.** The test directory returned HTTP 200 with a listing before the fix and HTTP 403 after it. The named file inside still returned HTTP 200.
+- **Test SSH and review the logs.** A key and a valid PAM verification code opened an operator session. Password-only, key-only and a valid key with an incorrect code were rejected. The SSH journal showed accepted and rejected events, and the kernel audit log recorded a separate change to the team file.
+- **Check the firewall and apply updates.** The host could reach the test listener before UFW enforcement. Afterward, the host request timed out and the listener still responded inside the guest. The unattended updater installed all 48 selected security updates.
 
 All **16 scoped checks** passed after a reboot on Ubuntu 24.04.5 LTS in VirtualBox. This is a point-in-time technical assessment of a single lab system. [Run evidence and test bounds](docs/assessment.md#evidence-and-bounds)
 

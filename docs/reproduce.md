@@ -2,7 +2,7 @@
 
 Use one disposable Ubuntu 24.04 LTS guest with root access and a host client running Python 3.12 or compatible. The verified environment was Canonical's AMD64 cloud appliance build `20261213` on VirtualBox 7.2.14, with two virtual CPUs and 1 GiB memory. Keep all host-side keys and VM files outside this repository. [Canonical release and checksums](https://cloud-images.ubuntu.com/releases/noble/release-20261213/) · [VirtualBox import documentation](https://download.virtualbox.org/virtualbox/7.2.0/UserManual.pdf)
 
-## 1. Boot and prepare
+## Task 1. Boot the VM and record the starting result
 
 1. Download the official `ubuntu-24.04-server-cloudimg-amd64.ova` and verify it against the same release's `SHA256SUMS`. On Windows, use `Get-FileHash -Algorithm SHA256`. Compare the published checksum with [the observed image checksum](../evidence/session.json).
 2. Import into VirtualBox. Before first boot, set adapter 1 to NAT and leave other adapters disabled. The appliance can otherwise import a bridged adapter. Add TCP forwards from `127.0.0.1:22220` to guest `22` and `127.0.0.1:28080` to guest `80`. For the temporary boundary test, also forward `127.0.0.1:28081` to guest `8081`.
@@ -42,7 +42,7 @@ curl -i http://127.0.0.1:28080/files/
 curl -i http://127.0.0.1:28081/files/sample.txt
 ```
 
-Windows PowerShell users can use `curl.exe`. Inside the guest, apply the configuration with the operator public key file.
+The first request returned HTTP 200 with a directory listing. The second returned the synthetic file, showing the listener was reachable from the host. Windows PowerShell users can use `curl.exe`. Then apply the configuration in the guest with the operator public key file.
 
 ```bash
 sudo bash lab/apply.sh ./operator.pub
@@ -52,7 +52,7 @@ sudo touch /srv/nist-team/brief.txt
 
 The guest fixture request is the positive control for the host-side blocked-port test. Complete the host and guest observations before stopping the fixture.
 
-## 2. Exercise the controls
+## Task 2. Check the controls from the host and guest
 
 Install the optional Paramiko dependency on the host. The HTTP-only probe and unit tests use the standard library. The Windows PowerShell example pipes a short-lived code directly to the host tester. Obtain a fresh code if repeating the tests. The PAM module rejects reuse.
 
@@ -77,7 +77,7 @@ sudo python3 lab/assess.py --phase final
 
 The report has separate states for `PASS`, `FAIL`, `ERROR`, `NOT_TESTED` and `NOT_APPLICABLE`. Exit codes are 0 for a completed run without failures, 1 for a detected policy failure, 2 for an execution error and 3 for incomplete observations. A timeout at the host boundary is interpreted along with the guest fixture's successful response and the earlier reachable host baseline.
 
-## 3. Reproduce failures and retest
+## Task 3. Introduce a failure, fix it, and retest
 
 Use synthetic fixtures only. In the disposable guest, make the team directory traversable and the team file world-readable. Separately, enable indexes in the Apache fixture vhost and reload the daemon.
 
@@ -89,7 +89,7 @@ sudo apache2ctl configtest && sudo systemctl reload apache2
 sudo python3 lab/assess.py --phase drift --check AC-2-access
 ```
 
-Run `python lab/client.py --phase drift --check web` on the host and observe the listing failure. Reapply `lab/apply.sh`, repeat the assessor and host probe, and confirm that the authorized paths work. Check patch policy and run a real update on the lab if needed.
+Run `python lab/client.py --phase drift --check web` on the host. The check should fail because the listing is visible. Reapply `lab/apply.sh` and repeat the checks. In the verified run, the nonmember lost access and Apache returned HTTP 403 for the directory. The named file still returned HTTP 200. Check patch policy and run an update in the lab if needed.
 
 ```bash
 sudo unattended-upgrade --verbose --dry-run

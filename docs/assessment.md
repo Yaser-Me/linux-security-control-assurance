@@ -6,29 +6,66 @@ The six IDs come from the original 2024 assignment and the NIST control catalog.
 
 One Ubuntu service guest, one Windows host client, two named lab accounts and a synthetic team resource. The lab owner approves and applies changes, reruns the checks after each relevant change or update, and uses the pre-change VM snapshot for rollback. The baseline authorizes SSH and HTTP inbound in UFW. Host NAT forwards bind to loopback. The operator uses MFA, while the dedicated recovery account uses its separate key and administrative sudo inside this isolated lab.
 
-| Control | Retained from the original | Reproduction and assessment |
+## Task 1. Manage accounts and file access (AC-2)
+
+Use a team group to control access to `/srv/nist-team/brief.txt`. Mode `2750` on the parent gives the team access to the directory and keeps new entries in the directory's group. Mode `0640` on the file lets the owner write and the team read.
+
+Run `sudo python3 lab/assess.py --phase final --check AC-2-access`. The check tries to read the same file as a team member and a nonmember. The recorded values show what changed when the baseline was reapplied.
+
+| Check | Deliberate change | After correction |
 | --- | --- | --- |
-| **AC-2** Account Management | Accounts, groups, resource permissions and locally configured password policy | Apply owner/group permissions, lock the operator password and verify the allowed member and denied nonmember. Check sudo authorization, aging attributes, PAM quality and yescrypt defaults. The operator is password-locked, so interactive password enrollment and expiry enforcement were outside the test. |
-| **IA-2** Identification and Authentication | SSH keys, password authentication disabled, TOTP through PAM | Examine the effective policy for each account using `sshd -T -C`. Open a session as the operator with both factors, then check key-only, password-only and bad-code outcomes. The lab harness obtained the short-lived code from the guest for the test. An independently managed second device would be required for production enrollment assurance. |
-| **AU-12** Audit Generation | Audit rules and authentication records | Load a narrow write/attribute audit watch. Generate a controlled file event and correlate PATH and successful SYSCALL records by their audit event ID. Observe accepted and rejected operator authentications in the SSH journal. Scope includes local event generation and persistence configuration. |
-| **SC-7** Boundary Protection | UFW deny-by-default and approved service ports | Check the IPv4 and IPv6 UFW allowlist. A temporary guest listener responded through host NAT before enforcement. Afterwards the host probe timed out while the service responded locally inside the guest. Live traffic tests used IPv4. Per-source bans were excluded because the forwards share a NAT source and a ban can block recovery access. |
-| **SI-2** Flaw Remediation | Manual updates and periodic review | Check daily timer enablement and the effective unattended security origin. Run Ubuntu's unattended updater and verify package configuration and reboot recovery. The run was invoked on demand. A timed firing and CVE-by-CVE closure were outside this run. |
-| **CM-6** Configuration Settings | Unnecessary service review, Apache directory listing and server banner | Test the existing indexless directory and a real child. Restrict the header to the Apache product name. Keep content and configuration root-owned, deny runtime writes, and make unnecessary daemons inactive. Product-only headers reduce one disclosure path. |
+| File mode | `0644` | `0640` |
+| Member could read | Yes | Yes |
+| Nonmember could read | Yes | No |
 
-The local baseline supports selected **CM-2** baseline configuration objectives. Automated configuration and verification are the relevant part of **CM-6(1)**. Documented drift, remediation and retest illustrate the testing, validation and documentation aspect of **CM-3(2)**. Administrative approvals, organization-wide coverage, logs retained off the guest, CVE tracking and production identity governance sit outside this boundary. [NIST control wording](https://pages.nist.gov/oscal-tools/demos/csx/baseline-reviewer/)
+The operator password was locked and the account had no sudo access. The lab also checked password aging, PAM quality and yescrypt settings. Interactive password enrollment and expiry enforcement were outside the test.
 
-## Findings and retest
+## Task 2. Require two SSH factors (IA-2)
 
-| Finding | Observed before correction | Correction | Observed after reboot |
-| --- | --- | --- | --- |
-| Team file readable by a nonmember | Deliberate drift set the directory to `2755` and the file to `0644`. The nonmember could read. | Restore `2750` on the team directory and `0640` on the file, owned by `root:nist-team`. | Approved member could read. Nonmember could not. |
-| Existing web directory listed | Deliberate Apache `+Indexes` change exposed a listing with HTTP 200. The named child returned 200. | Reapply `Options -Indexes`. | Same directory returned 403. Named child and home page each returned 200. |
-| Unnecessary daemon running | ModemManager was active in the appliance despite the server having no modem requirement. | Disable and mask installed unused units. | ModemManager, CUPS and Bluetooth were inactive. |
+Set `AuthenticationMethods publickey,keyboard-interactive:pam` for the operator. Run `sshd -T -C` with the operator connection details to see the effective policy. The client checks whether each combination can open a session.
+
+| Attempt | Result |
+| --- | --- |
+| Password only | SSH did not offer password authentication |
+| Valid key only | The server accepted the key and asked for the second factor |
+| Valid key and incorrect code | Session rejected |
+| Valid key and correct code | Session opened and `id -un` returned the operator identity |
+
+The test harness used a short-lived code generated inside the guest. Independent-device enrollment was outside the test.
+
+## Task 3. Check audit and login records (AU-12)
+
+Use `auditctl -l` to check the rule that watches write and attribute changes on the team file. Run `sudo touch /srv/nist-team/brief.txt` to generate an event. The assessor checks that the file path and a successful system call share the same audit event ID.
+
+The file event was recorded. The final SSH journal check also found two accepted and three rejected operator authentication records in its ten-minute window.
+
+## Task 4. Restrict incoming traffic (SC-7)
+
+Use `ufw status verbose` to check the default incoming policy and the allowlist. The guest allows inbound SSH and HTTP. The host reached the temporary listener on TCP 8081 before UFW enforcement. With UFW active, the host request timed out and the same listener still responded inside the guest.
+
+The rules were checked for IPv4 and IPv6. The live traffic test used IPv4. The loopback forwards share a NAT source, so source bans were outside this test to keep recovery access available.
+
+## Task 5. Apply security updates (SI-2)
+
+Check `apt-config dump` for the allowed origin and inspect the daily update timers. Run `sudo unattended-upgrade --verbose` inside the guest to apply security updates.
+
+The updater exited with code 0 and configured all 48 packages it selected from `noble-security`. After reboot, the reboot-required flag cleared and the control checks passed. Scheduled timer execution and individual CVE closure remain unverified. [Ubuntu security update documentation](https://documentation.ubuntu.com/security/security-updates/)
+
+## Task 6. Harden Apache and stop unused services (CM-6)
+
+Set `Options -Indexes` on the Apache site. Request the directory and one named file inside it. The file confirms that the directory and its content are available for the test.
+
+| Request | With listing enabled during the test | After correction |
+| --- | --- | --- |
+| `/files/` | HTTP 200 with a directory listing | HTTP 403 |
+| `/files/sample.txt` | HTTP 200 | HTTP 200 |
+
+The response header showed `Apache` without a version string. The runtime account could read the content and was denied write access. The final check also verified protected configuration and found ModemManager, CUPS and Bluetooth inactive. ModemManager had been active before hardening.
 
 ## Evidence and bounds
 
-The evidence file contains the package-default observations, deliberate drift reports, the executed patch run and the complete final read-only assessment. It preserves observed values and timestamps while omitting raw system logs, authentication material and academic sources. Nine guest checks and seven host checks passed in the final run. The policy tests before the final run exposed one false sudo finding caused by checking the command exit code alone. The revised check uses sudo's authorization decision. The audit reader was also corrected to read the audit log explicitly. [Session evidence](../evidence/session.json)
+The evidence shows the starting configuration, the deliberate changes, and the results after correction and reboot. Each check records the expected result, the observed result and its status. Nine guest checks and seven host checks passed in the final run. The policy tests before the final run exposed one false sudo finding caused by checking the command exit code alone. The revised check uses sudo's authorization decision. The audit reader was also corrected to read the audit log explicitly. [Session evidence](../evidence/session.json)
 
-The updater configured all 48 packages selected from `noble-security` and returned exit 0. Examples were `dpkg`, `rsync` and `liberror-perl`. After a controlled reboot, the reboot-required flag cleared, and SSH, HTTP, UFW and audit tests passed. This validates package handling at the time of the lab run. [Ubuntu security update documentation](https://documentation.ubuntu.com/security/security-updates/)
+The local baseline supports selected **CM-2** objectives. Applying and checking configuration with scripts illustrates **CM-6(1)**. Testing, correcting and retesting a change illustrates **CM-3(2)**. The project scope is one lab guest. [NIST control wording](https://pages.nist.gov/oscal-tools/demos/csx/baseline-reviewer/)
 
-The emphasis on effective settings, change validation and closing verified findings also matches the work described in QatarEnergy's infrastructure security and ICT governance role descriptions. [Infrastructure security systems engineer](https://careers.qatarenergy.qa/sap/bc/bsp/sap/hrrcf_wd_dovru/application.do?PARAM=cmNmdHlwZT1waW5zdCZwaW5zdD03MkEzNTZERDlCMDIxRUVEODhEOTE4OUI4NzA3MDY2RA%3D%3D#page=1) · [ICT governance, risk and compliance](https://careers.qatarenergy.qa/sap/bc/bsp/sap/hrrcf_wd_dovru/application.do?PARAM=cmNmdHlwZT1waW5zdCZwaW5zdD03MkEzNTZERDlCMDIxRUREOTg4MjlDNUJFNjgwMDU5OA%3D%3D#page=1)
+QatarEnergy's infrastructure security and ICT governance role descriptions also call for checking controls, managing changes and tracking audit findings. [Infrastructure security systems engineer](https://careers.qatarenergy.qa/sap/bc/bsp/sap/hrrcf_wd_dovru/application.do?PARAM=cmNmdHlwZT1waW5zdCZwaW5zdD03MkEzNTZERDlCMDIxRUVEODhEOTE4OUI4NzA3MDY2RA%3D%3D#page=1) · [ICT governance, risk and compliance](https://careers.qatarenergy.qa/sap/bc/bsp/sap/hrrcf_wd_dovru/application.do?PARAM=cmNmdHlwZT1waW5zdCZwaW5zdD03MkEzNTZERDlCMDIxRUREOTg4MjlDNUJFNjgwMDU5OA%3D%3D#page=1)
